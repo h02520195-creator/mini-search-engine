@@ -1,50 +1,48 @@
 import pytest
-from src.tokenizer import tokenize
+from src.tokenizer import Tokenizer
 
 def test_tokenize_basic():
-    text = "The quick brown fox jumps over the lazy dog"
-    expected = ["quick", "brown", "fox", "jumps", "over", "lazy", "dog"]
-    assert tokenize(text) == expected
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("Hello World") == ["hello", "world"]
 
 def test_tokenize_lowercase():
-    text = "HELLO WORLD"
-    expected = ["hello", "world"]
-    assert tokenize(text) == expected
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("PyThOn Is AwEsOmE") == ["python", "is", "awesome"]
 
 def test_tokenize_punctuation():
-    text = "Hello, world! This is a test... 123."
-    # 'a', 'is', 'this' are stopwords. 'test', '123', 'hello', 'world' remain.
-    # Note: 'this' is in our STOPWORDS list.
-    expected = ["hello", "world", "test", "123"]
-    assert tokenize(text) == expected
+    tokenizer = Tokenizer()
+    # Punctuation should be replaced by space and then split
+    assert tokenizer.tokenize("hello, world!") == ["hello", "world"]
+    assert tokenizer.tokenize("it's a test-case.") == ["it", "s", "a", "test", "case"]
 
-def test_tokenize_stopwords():
-    text = "the and in is a an"
-    assert tokenize(text) == []
-
-def test_tokenize_empty_string():
-    assert tokenize("") == []
-
-def test_tokenize_only_punctuation():
-    text = "!!! @#$ %^& *()"
-    assert tokenize(text) == []
+def test_tokenize_numbers():
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("Python 3.11.0") == ["python", "3", "11", "0"]
 
 def test_tokenize_whitespace():
-    text = "  hello   world  \n\t "
-    assert tokenize(text) == ["hello", "world"]
+    tokenizer = Tokenizer()
+    # Multiple spaces, tabs, and newlines should be handled
+    assert tokenizer.tokenize("  word1 \n word2 \t word3  ") == ["word1", "word2", "word3"]
 
-def test_tokenize_alphanumeric_mix():
-    text = "Python 3.11 is great!"
-    # 'is' is a stopword. '.' is removed.
-    expected = ["python", "311", "great"]
-    assert tokenize(text) == expected
+def test_tokenize_empty_and_null():
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("") == []
+    assert tokenizer.tokenize("   ") == []
+    assert tokenizer.tokenize(None) == []
+    # Handle non-string input gracefully
+    assert tokenizer.tokenize(123) == []
 
-def test_tokenize_no_valid_tokens():
-    text = "the is and"
-    assert tokenize(text) == []
+def test_tokenize_special_characters_only():
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("!@#$%^&*()_+") == []
 
-def test_tokenize_hyphenated_words():
-    # Spec says remove non-alphanumeric then split by whitespace.
-    # "state-of-the-art" -> "stateoftheart"
-    text = "state-of-the-art"
-    assert tokenize(text) == ["stateoftheart"]
+def test_tokenize_unicode_and_emojis():
+    tokenizer = Tokenizer()
+    # Emojis and non-ASCII characters are non-alphanumeric (a-z0-9) and should be removed
+    assert tokenizer.tokenize("Search 🔍 Engine 🚀") == ["search", "engine"]
+    # Non-English alphanumeric characters like 'é' are removed in this strict implementation
+    assert tokenizer.tokenize("café au lait") == ["caf", "au", "lait"]
+
+def test_tokenize_mixed_alphanumeric():
+    tokenizer = Tokenizer()
+    assert tokenizer.tokenize("user_name123") == ["user", "name123"]
