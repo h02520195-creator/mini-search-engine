@@ -1,0 +1,7 @@
+pytest
+httpx
+requests
+beautifulsoup4
+fastapi
+uvicorn
+pytest-mock
