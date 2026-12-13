@@ -1,100 +1,116 @@
 import requests
-from bs4 import BeautifulSoup
 from urllib.robotparser import RobotFileParser
 from urllib.parse import urljoin, urlparse
-from collections import deque
+from bs4 import BeautifulSoup
+import logging
 
 class WebCrawler:
-    def __init__(self, user_agent: str = 'SearchBot'):
+    def __init__(self, user_agent: str = "MySearchEngine"):
         self.user_agent = user_agent
-        self._robot_parsers = {}
+        self.robot_cache = {}
+        self.logger = logging.getLogger(__name__)
 
     def can_fetch(self, url: str) -> bool:
-        parsed_url = urlparse(url)
-        if not parsed_url.scheme or not parsed_url.netloc:
-            return False
-        
-        domain = f"{parsed_url.scheme}://{parsed_url.netloc}"
-        robots_url = urljoin(domain, "/robots.txt")
-        
-        if domain not in self._robot_parsers:
-            rp = RobotFileParser()
-            rp.set_url(robots_url)
-            try:
-                # rp.read() uses urllib.request.urlopen internally
-                rp.read()
-            except Exception:
-                # If robots.txt cannot be fetched, default to allowing
-                pass
-            self._robot_parsers[domain] = rp
-        
-        return self._robot_parsers[domain].can_fetch(self.user_agent, url)
-
-    def fetch_page(self, url: str) -> str | None:
-        if not self.can_fetch(url):
-            return None
-        
+        """
+        Checks robots.txt to see if the URL can be fetched.
+        """
         try:
-            response = requests.get(url, headers={'User-Agent': self.user_agent}, timeout=10)
-            if response.status_code == 200:
-                return response.text
-        except requests.RequestException:
-            pass
-        return None
-
-    def parse_html(self, html: str, base_url: str) -> tuple[str, list[str]]:
-        soup = BeautifulSoup(html, 'html.parser')
-        
-        # Extract absolute links
-        links = []
-        for a in soup.find_all('a', href=True):
-            absolute_link = urljoin(base_url, a['href'])
-            # Only include http/https links
-            if urlparse(absolute_link).scheme in ('http', 'https'):
-                links.append(absolute_link)
-        
-        # Extract clean text from body
-        body = soup.find('body')
-        target = body if body else soup
-        
-        # Remove script and style elements
-        for element in target(["script", "style"]):
-            element.decompose()
-            
-        # Get text and normalize whitespace
-        text = target.get_text(separator=' ')
-        clean_text = ' '.join(text.split())
-        
-        return clean_text, links
-
-    def crawl(self, seed_url: str, max_pages: int = 5) -> dict[str, str]:
-        results = {}
-        visited = set()
-        queue = deque([seed_url])
-        
-        while queue and len(results) < max_pages:
-            url = queue.popleft()
-            
-            # Normalize URL by removing fragments
             parsed = urlparse(url)
-            normalized_url = parsed._replace(fragment='').geturl()
+            if not parsed.scheme or not parsed.netloc:
+                return False
             
-            if normalized_url in visited:
+            base_url = f"{parsed.scheme}://{parsed.netloc}"
+            robots_url = urljoin(base_url, "/robots.txt")
+
+            if base_url not in self.robot_cache:
+                rp = RobotFileParser()
+                rp.set_url(robots_url)
+                # rp.read() performs a network request; mocked in tests
+                rp.read()
+                self.robot_cache[base_url] = rp
+            
+            return self.robot_cache[base_url].can_fetch(self.user_agent, url)
+        except Exception as e:
+            self.logger.error(f"Error checking robots.txt for {url}: {e}")
+            # Default to allowed if robots.txt cannot be processed
+            return True
+
+    def fetch_page(self, url: str) -> str:
+        """
+        Fetches the HTML content of a page.
+        """
+        try:
+            response = requests.get(
+                url, 
+                timeout=5, 
+                headers={"User-Agent": self.user_agent}
+            )
+            response.raise_for_status()
+            return response.text
+        except Exception as e:
+            self.logger.error(f"Error fetching {url}: {e}")
+            return ""
+
+    def extract_text(self, html: str) -> str:
+        """
+        Strips HTML tags and returns clean text.
+        """
+        if not html:
+            return ""
+        soup = BeautifulSoup(html, "html.parser")
+        # Remove script and style elements
+        for script_or_style in soup(["script", "style"]):
+            script_or_style.decompose()
+        # Get text with a space separator to avoid merging words
+        return soup.get_text(separator=" ", strip=True)
+
+    def _extract_links(self, html: str, base_url: str) -> list[str]:
+        """
+        Internal helper to find all links in the HTML.
+        """
+        soup = BeautifulSoup(html, "html.parser")
+        links = []
+        for a in soup.find_all("a", href=True):
+            link = urljoin(base_url, a["href"])
+            # Only include http/https links
+            if urlparse(link).scheme in ["http", "https"]:
+                links.append(link)
+        return links
+
+    def crawl(self, seeds: list[str], limit: int = 10) -> dict[str, str]:
+        """
+        Crawls starting from seeds until the limit is reached.
+        Returns a mapping of URL to cleaned text content.
+        """
+        results = {}
+        queue = list(seeds)
+        visited = set()
+
+        while queue and len(results) < limit:
+            url = queue.pop(0)
+            # Normalize URL by removing fragments and trailing slashes
+            normalized_url = url.split('#')[0].rstrip('/')
+            
+            if not normalized_url or normalized_url in visited:
                 continue
             
             visited.add(normalized_url)
-            
-            html_content = self.fetch_page(normalized_url)
-            if html_content is None:
+
+            if not self.can_fetch(url):
                 continue
-                
-            text, links = self.parse_html(html_content, normalized_url)
-            results[normalized_url] = text
-            
-            for link in links:
-                link_parsed = urlparse(link)
-                link_normalized = link_parsed._replace(fragment='').geturl()
-                if link_normalized not in visited:
-                    queue.append(link_normalized)
-                    
+
+            html = self.fetch_page(url)
+            if not html:
+                continue
+
+            text = self.extract_text(html)
+            results[url] = text
+
+            # If we haven't hit the limit, discover new links
+            if len(results) < limit:
+                for link in self._extract_links(html, url):
+                    norm_link = link.split('#')[0].rstrip('/')
+                    if norm_link not in visited:
+                        queue.append(link)
+        
         return results
