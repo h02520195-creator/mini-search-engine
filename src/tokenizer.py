@@ -1,29 +1,39 @@
 import re
 
-STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "if", "in",
-    "into", "is", "it", "no", "not", "of", "on", "or", "such", "that", "the",
-    "their", "then", "there", "these", "they", "this", "to", "was", "will", "with"
-}
-
-def tokenize(text: str) -> list[str]:
+class Tokenizer:
     """
-    Converts input text to lowercase, removes non-alphanumeric characters,
-    splits by whitespace, and filters out common English stopwords.
+    Provides text processing utilities for the search engine.
     """
-    if not text:
-        return []
 
-    # Convert to lowercase
-    text = text.lower()
+    def tokenize(self, text: str) -> list[str]:
+        """
+        Tokenizes the input text by:
+        1) Converting to lowercase.
+        2) Removing punctuation and non-alphanumeric characters using regex.
+        3) Splitting by whitespace.
+        4) Filtering out empty strings.
 
-    # Remove non-alphanumeric characters (excluding whitespace)
-    text = re.sub(r'[^a-z0-9\s]', '', text)
+        Args:
+            text (str): The input string to tokenize.
 
-    # Split by whitespace (handles multiple spaces, tabs, newlines)
-    tokens = text.split()
+        Returns:
+            list[str]: A list of tokens.
+        """
+        if text is None or not isinstance(text, str):
+            return []
 
-    # Filter out stopwords
-    filtered_tokens = [token for token in tokens if token not in STOPWORDS]
+        # 1) Convert text to lowercase
+        text = text.lower()
 
-    return filtered_tokens
+        # 2) Remove punctuation and non-alphanumeric characters using regex
+        # We replace non-alphanumeric characters with a space to prevent 
+        # words from being merged (e.g., "hello,world" -> "hello world").
+        text = re.sub(r'[^a-z0-9\s]', ' ', text)
+
+        # 3) Split by whitespace
+        # 4) Filter out empty strings
+        # The split() method with no arguments automatically handles multiple 
+        # whitespaces and discards empty strings from the resulting list.
+        tokens = text.split()
+
+        return tokens
